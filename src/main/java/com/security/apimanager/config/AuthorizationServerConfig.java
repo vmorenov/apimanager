@@ -1,9 +1,13 @@
 package com.security.apimanager.config;
 
-import org.springframework.beans.factory.annotation.Value;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.security.apimanager.properties.ClientAuthProperties;
+import com.security.apimanager.properties.PkceClientProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -12,61 +16,64 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
-import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 
-import java.time.Duration;
 import java.util.UUID;
 
 @Configuration
 public class AuthorizationServerConfig {
-        @Value("${security.oauth2.client.id}")
-        private String username;
 
-        @Value("${security.oauth2.client.secret}")
-        private String password;
+    private final PkceClientProperties pkceProps;
+    private final ClientAuthProperties confidentialProps;
+    private final PasswordEncoder passwordEncoder;
 
-        @Value("${security.pkce.urlcallback}")
-        private String callBack;
+    public AuthorizationServerConfig(
+            PkceClientProperties pkceProps,
+            ClientAuthProperties confidentialProps,
+            PasswordEncoder passwordEncoder) {
+        this.pkceProps = pkceProps;
+        this.confidentialProps = confidentialProps;
+        this.passwordEncoder = passwordEncoder;
+    }
 
-        @Value("${security.pkce.clientid}")
-        private String pkceClientId;
+    @Bean
+    public RegisteredClientRepository registeredClientRepository() {
+        // === Cliente PKCE (Angular) ===
+        RegisteredClient angularPkce = RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId(pkceProps.getClientId())
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUris(uris -> uris.addAll(pkceProps.getRedirectUris()))
+                .scopes(scopes -> scopes.addAll(pkceProps.getScopes()))
+                .clientSettings(ClientSettings.builder().requireProofKey(true).build())
+                .build();
 
-        @Bean
-        public RegisteredClientRepository registeredClientRepository() {
-                PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-                RegisteredClient backendClient = RegisteredClient.withId(UUID.randomUUID().toString())
-                                .clientId(username)
-                                .clientSecret(passwordEncoder.encode(password))
-                                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                                .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                                .scope("api.read")
-                                .tokenSettings(TokenSettings.builder()
-                                                .accessTokenTimeToLive(Duration.ofMinutes(30))
-                                                .build())
-                                .build();
+        // === Cliente confidential (ej: Gateway/BFF) ===
+        RegisteredClient confidential = RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId(confidentialProps.getClientId())
+                .clientSecret(passwordEncoder.encode(confidentialProps.getClientSecret()))
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+                .redirectUris(uris -> uris.addAll(confidentialProps.getRedirectUris()))
+                .scopes(scopes -> scopes.addAll(confidentialProps.getScopes()))
+                .build();
 
-                RegisteredClient spaClient = RegisteredClient.withId(UUID.randomUUID().toString())
-                                .clientId(pkceClientId)
-                                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
-                                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-                                .redirectUri(callBack)
-                                .scope("openid")
-                                .scope("profile")
-                                .clientSettings(ClientSettings.builder()
-                                                .requireAuthorizationConsent(false)
-                                                .requireProofKey(true)
-                                                .build())
-                                .tokenSettings(TokenSettings.builder()
-                                                .accessTokenTimeToLive(Duration.ofMinutes(30))
-                                                .build())
-                                .build();
+        return new InMemoryRegisteredClientRepository(angularPkce, confidential);
+    }
 
-                return new InMemoryRegisteredClientRepository(backendClient, spaClient);
-        }
+    @Bean
+    public AuthorizationServerSettings authorizationServerSettings() {
+        return AuthorizationServerSettings.builder()
+                .issuer("http://localhost:9090") // o carga desde properties si prefieres
+                .build();
+    }
 
-        @Bean
-        public AuthorizationServerSettings authorizationServerSettings() {
-                return AuthorizationServerSettings.builder().build();
-        }
+    @Bean
+    public com.nimbusds.jose.jwk.source.JWKSource<SecurityContext> jwkSource() throws Exception {
+        RSAKey rsa = new RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString()).generate();
+        JWKSet jwkSet = new JWKSet(rsa);
+        return (selector, ctx) -> selector.select(jwkSet);
+    }
 }

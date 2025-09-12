@@ -1,5 +1,6 @@
 server:
   port: 9090
+
 spring:
   application:
     name: apimanager
@@ -11,21 +12,31 @@ logging:
   level:
     "[org.springframework.security]": DEBUG
     "[org.springframework.security.oauth2]": DEBUG
-    "[org.springframework.security.oauth2.server.authorization]": DEBUG|
+    "[org.springframework.security.oauth2.server.authorization]": DEBUG
     "[org.springframework.web.filter]": DEBUG
     "[org.springframework.security.core.context]": DEBUG
 
-security:
+# === Usuario técnico para AutoLogin ===
+auth:
   user:
-    name: ${USER_TEC} 
-    password: ${PASS_TEC} 
-  oauth2:
-    client:
-      id: ${CLIENT_ID}
-      secret: ${CLIENT_SECRET}
-      scopes:
-        - openid
-        - profile
+    name: ${USER_TEC}
+    password: ${PASS_TEC}
+
+# === Cliente PKCE (Angular SPA) ===
   pkce:
-    urlcallback: ${PKCE_URL_CALLBACK}
-    clientid: ${PKCE_ID}
+    client-id: ${PKCE_ID}
+    redirect-uris:
+      - ${PKCE_URL_CALLBACK}
+    scopes:
+      - openid
+      - profile
+
+# === Cliente confidential (ej: API Gateway) ===
+  confidential:
+    client-id: ${CLIENT_ID}
+    client-secret: ${CLIENT_SECRET}
+    redirect-uris:
+      - http://localhost:8080/login/oauth2/code/gateway
+    scopes:
+      - openid
+      - payments

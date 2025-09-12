@@ -3,50 +3,32 @@ package com.security.apimanager.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.server.authorization.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 
+import com.security.apimanager.filter.AutoLoginFilter;
+
 @Configuration
 public class AuthorizationServerSecurityConfig {
 
-    private final UserAuthProperties userAuthProperties;
-
-    public AuthorizationServerSecurityConfig(UserAuthProperties userAuthProperties) {
-        this.userAuthProperties = userAuthProperties;
-    }
-
     @Bean
     @Order(1)
-    public SecurityFilterChain authorizationServerSecurityFilterChain(
-            HttpSecurity http,
-            AuthenticationConfiguration authConfig) throws Exception {
-
-        OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
-                new OAuth2AuthorizationServerConfigurer();
-        authorizationServerConfigurer.oidc(Customizer.withDefaults());
+    public SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,AutoLoginFilter autoLoginFilter) throws Exception {
+        OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
+        http.getConfigurer(OAuth2AuthorizationServerConfigurer.class)
+                .oidc(Customizer.withDefaults());
 
         http
-            .securityMatcher(authorizationServerConfigurer.getEndpointsMatcher())
-            .with(authorizationServerConfigurer, Customizer.withDefaults())
+            .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.ignoringRequestMatchers(
-                    authorizationServerConfigurer.getEndpointsMatcher()
+                    "/.well-known/**", "/oauth2/**", "/connect/**"
             ));
 
-        AuthenticationManager authenticationManager = authConfig.getAuthenticationManager();
-
-        http.addFilterAfter(
-                new AutoLoginFilter(
-                        authenticationManager,
-                        userAuthProperties.getName(),
-                        userAuthProperties.getPassword()
-                ),
-                SecurityContextHolderFilter.class
-        );
+        http.addFilterAfter(autoLoginFilter, SecurityContextHolderFilter.class);
 
         return http.build();
     }
